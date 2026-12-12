@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite3
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 
 DB_PATH = Path(__file__).with_name("tasks.db")
@@ -81,7 +81,9 @@ def get_task(task_id: int):
     return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
 
 
-async def parse_task_body(request: Request, include_done: bool = False):
+async def parse_task_body(
+    request: Request, include_done: bool = False
+) -> tuple[str, bool]:
     try:
         payload = await request.json()
     except ValueError:
@@ -117,3 +119,29 @@ async def create_task(request: Request):
             "SELECT * FROM tasks WHERE id = ?", (task_id,)
         ).fetchone()
     return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
+
+
+@app.put("/tasks/{task_id}")
+async def update_task(task_id: int, request: Request):
+    title, done = await parse_task_body(request, include_done=True)
+    with sqlite3.connect(DB_PATH) as connection:
+        cursor = connection.execute(
+            "UPDATE tasks SET title = ?, done = ? WHERE id = ?",
+            (title, int(done), task_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Task not found")
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT * FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+    return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
+
+
+@app.delete("/tasks/{task_id}", status_code=204)
+def delete_task(task_id: int):
+    with sqlite3.connect(DB_PATH) as connection:
+        cursor = connection.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Task not found")
+    return Response(status_code=204)
