@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 import sqlite3
 
@@ -10,7 +10,8 @@ DB_PATH = Path(__file__).with_name("tasks.db")
 
 
 def initialize_database():
-    with sqlite3.connect(DB_PATH) as connection:
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS tasks (
@@ -60,7 +61,7 @@ def read_root():
 
 @app.get("/tasks")
 def list_tasks():
-    with sqlite3.connect(DB_PATH) as connection:
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
         connection.row_factory = sqlite3.Row
         rows = connection.execute("SELECT * FROM tasks").fetchall()
     return [
@@ -71,7 +72,7 @@ def list_tasks():
 
 @app.get("/tasks/{task_id}")
 def get_task(task_id: int):
-    with sqlite3.connect(DB_PATH) as connection:
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
         connection.row_factory = sqlite3.Row
         row = connection.execute(
             "SELECT * FROM tasks WHERE id = ?", (task_id,)
@@ -108,7 +109,7 @@ async def parse_task_body(
 @app.post("/tasks", status_code=201)
 async def create_task(request: Request):
     title, done = await parse_task_body(request)
-    with sqlite3.connect(DB_PATH) as connection:
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
         cursor = connection.execute(
             "INSERT INTO tasks (title, done) VALUES (?, ?)",
             (title, int(done)),
@@ -124,7 +125,7 @@ async def create_task(request: Request):
 @app.put("/tasks/{task_id}")
 async def update_task(task_id: int, request: Request):
     title, done = await parse_task_body(request, include_done=True)
-    with sqlite3.connect(DB_PATH) as connection:
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
         cursor = connection.execute(
             "UPDATE tasks SET title = ?, done = ? WHERE id = ?",
             (title, int(done), task_id),
@@ -140,7 +141,7 @@ async def update_task(task_id: int, request: Request):
 
 @app.delete("/tasks/{task_id}", status_code=204)
 def delete_task(task_id: int):
-    with sqlite3.connect(DB_PATH) as connection:
+    with closing(sqlite3.connect(DB_PATH)) as connection, connection:
         cursor = connection.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Task not found")
