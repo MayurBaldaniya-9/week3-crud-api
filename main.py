@@ -2,7 +2,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import sqlite3
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 
 DB_PATH = Path(__file__).with_name("tasks.db")
@@ -43,6 +44,38 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
+@app.exception_handler(HTTPException)
+async def handle_http_exception(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": exc.detail},
+        headers=exc.headers,
+    )
+
+
 @app.get("/")
 def read_root():
     return {"message": "Hello, server!"}
+
+
+@app.get("/tasks")
+def list_tasks():
+    with sqlite3.connect(DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute("SELECT * FROM tasks").fetchall()
+    return [
+        {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
+        for row in rows
+    ]
+
+
+@app.get("/tasks/{task_id}")
+def get_task(task_id: int):
+    with sqlite3.connect(DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT * FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
