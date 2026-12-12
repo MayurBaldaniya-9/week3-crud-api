@@ -79,3 +79,41 @@ def get_task(task_id: int):
     if row is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
+
+
+async def parse_task_body(request: Request, include_done: bool = False):
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Request body must be an object")
+
+    title = payload.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise HTTPException(status_code=400, detail="Title is required")
+
+    if include_done:
+        done = payload.get("done")
+        if not isinstance(done, bool):
+            raise HTTPException(status_code=400, detail="Done must be a boolean")
+        return title, done
+
+    return title, False
+
+
+@app.post("/tasks", status_code=201)
+async def create_task(request: Request):
+    title, done = await parse_task_body(request)
+    with sqlite3.connect(DB_PATH) as connection:
+        cursor = connection.execute(
+            "INSERT INTO tasks (title, done) VALUES (?, ?)",
+            (title, int(done)),
+        )
+        task_id = cursor.lastrowid
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT * FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+    return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
